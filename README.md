@@ -33,12 +33,23 @@ Design tools
 This board can run Omniflux repo [esphome-fujitsu-halcyon](https://github.com/Omniflux/esphome-fujitsu-halcyon)
 
 ### ESPHome
-This project runs under ESPHome 2025.7.
-Not tested with newer version.
+This project runs under ESPHome 2026.9.1 (ESPHome Device Builder add-on).
+
+The `esphome-fujitsu-halcyon` component is pinned to commit `77dcea90` (2026-09-27):
+upstream `main` may bring breaking changes and requires ESPHome >= 2026.3.
+Older ESPHome versions (2025.x) are not supported by this YAML.
 
 ### YAML
 
-```
+The board sends a Home Assistant temperature sensor (here the living room) to the indoor unit,
+instead of the wall controller or return air sensor:
+- unit installer settings 42 = 01 and 48 = 01 are required,
+- turn on the `Use Sensor` switch in Home Assistant (OFF at first boot),
+- if no reading is received for `sensor_timeout`, the unit falls back to its own sensor.
+
+Remove the `homeassistant` sensor and `temperature_sensor_id` if you don't need this feature.
+
+```yaml
 substitutions:
   device_name: "fuji-controller"
   friendly_name: Halcyon Controller
@@ -47,10 +58,15 @@ substitutions:
 
 external_components:
   - source: github://Omniflux/esphome-tzsp
-  - source: github://Omniflux/esphome-fujitsu-halcyon
+  # Pinned: upstream main has breaking changes (requires ESPHome >= 2026.3)
+  - source:
+      type: git
+      url: https://github.com/Omniflux/esphome-fujitsu-halcyon
+      ref: 77dcea90be050ae5eb7607772669c789d034a5ce
 
-packages:
-  #wifi: !include common/wifi.yaml
+# Empty packages key is rejected by ESPHome >= 2026
+#packages:
+#  wifi: !include common/wifi.yaml
 
 esphome:
   name: ${device_name}
@@ -76,6 +92,11 @@ sensor:
 - platform: uptime
   name: "Uptime"
 
+# Living room temperature (SHT11 via Jeelink), sent to the indoor unit
+- platform: homeassistant
+  id: living_room_temperature
+  entity_id: sensor.temp_int  # Replace with your own Home Assistant temperature sensor
+
 uart:
   tx_pin: GPIO22  # Device dependent
   rx_pin: GPIO19  # Device dependent
@@ -90,10 +111,16 @@ climate:
   controller_address: 1  # 0=Primary, 1=Secondary
   #temperature_controller_address: 0  # Fujitsu controller address to read temperature from
 
-  #temperature_sensor_id: my_temperature_sensor  # ESPHome sensor to read temperature from
+  temperature_sensor_id: living_room_temperature  # ESPHome sensor to read temperature from
+  # temp_int only changes every ~5.4 min (gaps up to ~27 min when stable): default 5min would always be stale
+  sensor_timeout: 40min  # Unit falls back to its own sensor when no reading for this long
   #humidity_sensor: my_humidity_sensor  # ESPHome sensor to read humidity from
 
   #ignore_lock: true  # Ignore child/part/feature lock set on unit or primary/central remote control
+
+  # Feature entities (opt-in since upstream breaking change)
+  use_sensor:  # Switch, default OFF at first boot; needs unit settings 42=01 and 48=01
+  remote_sensor:  # Keeps sensor.halcyon_controller_remote_temperature_sensor (wall controller)
 
   # To capture communications for debugging / analysis
   # Use Wireshark with https://github.com/Omniflux/fujitsu-airstage-h-dissector
